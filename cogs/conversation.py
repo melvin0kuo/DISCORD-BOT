@@ -202,8 +202,21 @@ class Conversation(commands.Cog):
                 await message.channel.send('🔒 請在私訊中詢問受保護的實作資訊。' if owner else REFUSAL)
                 return
 
-            if (is_dm or is_mentioned) and await self._handle_memory_language(message, content):
-                return
+            if is_dm or is_mentioned:
+                from utils.chat_style import parse_chat_style, set_chat_style
+                style_selection = parse_chat_style(content)
+                if style_selection is not None:
+                    scope_channel = str(message.author.id) if is_dm else str(message.channel.id)
+                    changed = set_chat_style(user_db, str(message.author.id), scope_channel, style_selection)
+                    if changed:
+                        response = ("瘋狂模式開了。嘴會比較快，事實照樣算數。只在你跟我這個頻道的對話生效。"
+                                    if style_selection else "已切回正常模式。")
+                    else:
+                        response = "模式沒有成功儲存，請稍後重試。"
+                    await message.channel.send(response, allowed_mentions=discord.AllowedMentions.none())
+                    return
+                if await self._handle_memory_language(message, content):
+                    return
 
             router=getattr(self,'music_intents',None)
             if router and await router.dispatch_explicit(message,content):

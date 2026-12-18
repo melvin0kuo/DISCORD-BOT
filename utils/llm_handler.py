@@ -815,6 +815,10 @@ class LLMHandler:
             logger.warning('已限制累計生成用量 user=%s channel=%s',user_id,channel_id)
             yield '⏳ 已達個人累計生成額度，請稍後再試；額度會隨時間恢復。這是資源限制，不是違規處分。'
             return
+        from utils.chat_style import get_chat_style
+        style = get_chat_style(user_db, user_id, channel_id)
+        if style:
+            request_instructions += "\n" + style
         lock = self._conversation_locks.setdefault(key, asyncio.Lock())
         async with lock:
             active.add(user_id)
