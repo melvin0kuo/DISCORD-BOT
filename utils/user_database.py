@@ -406,6 +406,26 @@ class UserDatabase:
             conn.executemany('DELETE FROM user_interactions WHERE id = ?', ids)
         return len(ids)
     
+    def clear_channel_conversation(self, user_id: str, channel_id: str) -> int:
+        """Remove the actor's live conversation records and derived summary in just one channel."""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            ids = []
+            for row_id, metadata in conn.execute(
+                """SELECT id,metadata FROM user_interactions WHERE user_id=?
+                AND interaction_type IN ('conversation_turn','message','ai_response','chat_command')""",
+                (user_id,),
+            ):
+                try:
+                    if str(json.loads(metadata or '{}').get('channel_id')) == str(channel_id):
+                        ids.append((row_id,))
+                except (ValueError, AttributeError):
+                    continue
+            conn.executemany("DELETE FROM user_interactions WHERE id=?", ids)
+            summary = conn.execute("DELETE FROM user_data WHERE user_id=? AND data_key=?",
+                (user_id, f'conversation_summary_{channel_id}')).rowcount
+            return len(ids) + summary
+
     def get_user_info(self, user_id: str) -> Optional[Dict]:
         """獲取用戶完整資訊"""
         try:

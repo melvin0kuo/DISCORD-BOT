@@ -23,6 +23,100 @@ class ConversationMemoryCommands(commands.Cog):
         self.bot = bot
         logger.info("對話記憶管理模組已載入")
     
+
+    memory = app_commands.Group(name="memory", description="管理你在這個頻道明確確認的記憶")
+
+    def _memory_handler(self):
+        chat = self.bot.get_cog("Conversation")
+        if chat is None:
+            return None, None
+        return chat.llm_handler, chat
+
+    @staticmethod
+    def _memory_scope(interaction):
+        from utils.confirmed_memory import MemoryScope
+        return MemoryScope(str(interaction.guild_id or "dm"), str(interaction.channel_id), str(interaction.user.id))
+
+    @staticmethod
+    def _memory_source(scope, fact):
+        return (f"｜〈https://discord.com/channels/{scope.guild if scope.guild != 'dm' else '@me'}/{scope.channel}/{fact.source_id}〉"
+                if fact.source_id else "｜由你在此頻道確認")
+
+    @memory.command(name="set", description="記住一件事；同名會更正，不保留舊值")
+    @app_commands.describe(key="記憶名稱", value="要記住的內容", source_message_id="可選：本頻道自己發的來源訊息 ID")
+    async def set_confirmed_memory(self, interaction: discord.Interaction, key: str, value: str, source_message_id: str = ""):
+        handler, _ = self._memory_handler()
+        if handler is None:
+            return await interaction.response.send_message("記憶服務尚未就緒。", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        scope = self._memory_scope(interaction)
+        source = None
+        if source_message_id:
+            raw = source_message_id.strip()
+            if not raw.isascii() or not raw.isdecimal() or len(raw) > 22:
+                return await interaction.followup.send("請提供本頻道的來源訊息 ID。", ephemeral=True)
+            try:
+                message = await interaction.channel.fetch_message(int(raw))
+                if (message.author.id, message.channel.id) != (interaction.user.id, interaction.channel_id):
+                    return await interaction.followup.send("只能引用你自己在本頻道發的訊息。", ephemeral=True)
+                source = raw
+            except (discord.HTTPException, AttributeError):
+                return await interaction.followup.send("找不到或無權讀取這則來源訊息。", ephemeral=True)
+        try:
+            fact = handler.confirmed_memory.set(scope, key, value, source)
+        except ValueError as error:
+            return await interaction.followup.send(str(error), ephemeral=True)
+        await interaction.followup.send(
+            f"已儲存「{fact.title}」。同名舊值已被取代。" + self._memory_source(scope,fact),
+            ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @memory.command(name="list", description="查看本頻道的已確認記憶、日期與來源")
+    async def list_confirmed_memory(self, interaction: discord.Interaction, page: app_commands.Range[int, 1, 6] = 1):
+        handler, _ = self._memory_handler()
+        if handler is None:
+            return await interaction.response.send_message("記憶服務尚未就緒。", ephemeral=True)
+        scope = self._memory_scope(interaction)
+        facts = handler.confirmed_memory.list(scope)
+        start = (page - 1) * 5
+        lines = [f"• {f.title}：{f.value[:140]}{'…' if len(f.value)>140 else ''}〔{f.updated_at[:10]}〕{self._memory_source(scope,f)}"
+                 for f in facts[start:start+5]]
+        header = f"本頻道共有 {len(facts)} 筆記憶，這是第 {page} 頁。"
+        await interaction.response.send_message(header + ("\n" + "\n".join(lines) if lines else "\n本頁沒有記憶。"),
+                                                ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+    @memory.command(name="forget", description="忘記本頻道的一筆已確認記憶")
+    async def forget_confirmed_memory(self, interaction: discord.Interaction, key: str):
+        handler, _ = self._memory_handler()
+        if handler is None:
+            return await interaction.response.send_message("記憶服務尚未就緒。", ephemeral=True)
+        try:
+            removed = handler.confirmed_memory.forget(self._memory_scope(interaction), key)
+        except ValueError as error:
+            return await interaction.response.send_message(str(error),ephemeral=True)
+        answer = ("這筆已確認記憶已移除。舊對話不會自動刪除；如也要清掉，請用 /memory clear。"
+                  if removed else "本頻道沒有這個名稱的已確認記憶。")
+        await interaction.response.send_message(answer,ephemeral=True)
+
+    @memory.command(name="clear", description="清除你在本頻道的已確認記憶、Bot 對話和語意索引")
+    @app_commands.describe(confirm="確認清除本頻道的 Bot 記憶；不會刪除 Discord 訊息")
+    async def clear_confirmed_memory(self, interaction: discord.Interaction, confirm: bool = False):
+        if not confirm:
+            return await interaction.response.send_message("請將 confirm 設為 True 才會清除。",ephemeral=True)
+        handler, chat = self._memory_handler()
+        if handler is None:
+            return await interaction.response.send_message("記憶服務尚未就緒。", ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        scope = self._memory_scope(interaction)
+        try:
+            rows, vectors = await handler.clear_scoped_chat_memory(scope.user,scope.channel,getattr(chat,"vector_db",None))
+            facts = handler.confirmed_memory.clear(scope)
+        except Exception:
+            logger.exception("本頻道記憶清除未完整結束")
+            return await interaction.followup.send("清除未完整結束，我無法確認所有紀錄都已移除。請稍後重試。",ephemeral=True)
+        await interaction.followup.send(
+            f"已清除本頻道的已確認記憶 {facts} 筆、對話紀錄和摘要 {rows} 筆、語意索引 {vectors} 筆。"
+            "不會刪除 Discord 原訊息、人物評論、全域個人資料、日誌或備份。",ephemeral=True)
+
     @app_commands.command(name="檢視對話摘要", description="顯示與機器人的對話摘要")
     @app_commands.describe(
         user="目標用戶（留空表示自己）",

@@ -18,3 +18,15 @@ async def fit_context(messages, count, summarize, max_input):
     if await count(fitted) > max_input:
         raise RuntimeError('本輪問題或附件超過模型上下文上限，請縮小文件範圍')
     return fitted
+
+
+async def count_if_needed(messages, tools, exact_count, max_input):
+    """Skip the extra model call for small text; keep exact counting near limits."""
+    import json
+    if all(isinstance(message.get("content"), str) for message in messages):
+        size = len(json.dumps([messages,tools],ensure_ascii=False,separators=(",",":")).encode("utf-8"))
+        # Wide margin for model template/control tokens; no visual token guessing.
+        guard = size + 1024 + 32 * len(messages)
+        if guard <= min(12000, max_input // 3):
+            return guard
+    return await exact_count(messages)
