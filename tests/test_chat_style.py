@@ -19,3 +19,11 @@ def test_style_setting_is_opt_in_and_scoped(memory_db):
     assert get_chat_style(db,"2","100") == ""
     assert set_chat_style(db,"1","100",False)
     assert get_chat_style(db,"1","100") == ""
+
+
+def test_unhinged_alias_uses_the_same_personal_toggle():
+    assert parse_chat_style("精神錯亂模式") is True
+    assert parse_chat_style("開啟精神錯亂模式") is True
+    assert parse_chat_style("關閉精神錯亂模式") is False
+    assert parse_chat_style("什麼是精神錯亂模式？") is None
+    assert parse_chat_style("他說開啟精神錯亂模式") is None
