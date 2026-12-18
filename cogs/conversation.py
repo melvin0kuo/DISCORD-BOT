@@ -4,6 +4,7 @@ from discord.ext import commands
 import random
 import asyncio
 import importlib
+from contextlib import aclosing
 import config
 import logging
 import re
@@ -14,6 +15,7 @@ from utils.attachment_reader import collect_attachments
 from utils.conversation_security import protected_request, REFUSAL
 from utils.abuse_guard import AbuseGuard, Outcome, abuse_reason, parse_user_id
 from utils.people_memory import PeopleMemory, normalize_mentions, readable_channels
+from utils.request_progress import ActiveRequests, RequestProgress
 
 logger = logging.getLogger("discord")
 
@@ -31,6 +33,7 @@ class Conversation(commands.Cog):
         self.llm_handler = LLMHandler(bot_name=bot.user.name if bot.user else "助手")
         self.greetings = ["你好", "嗨", "哈囉", "安安", "嘿"]
         self.processing_messages = set()  # 防止重複處理同一訊息
+        self.active_requests = ActiveRequests()
         self.abuse_guard = AbuseGuard()
         self.people_memory = PeopleMemory()
         # Cog 重載不會自動重載已快取的工具模組；此模組僅含工具定義與類別。
@@ -131,6 +134,7 @@ class Conversation(commands.Cog):
         return text,{uid:names for uid,names in people.items() if uid in relevant}
 
     async def handle_conversation(self, message, is_dm=False, is_mentioned=False, is_reply_to_bot=False, message_key=None):
+        request = progress = None
         try:
             content = message.content
             if is_mentioned:
@@ -193,6 +197,7 @@ class Conversation(commands.Cog):
                 }
             )
 
+            request = self.active_requests.begin(message.channel.id, message.author.id)
             async with message.channel.typing():
                 try:
                     channel_id = str(message.author.id) if is_dm else str(message.channel.id)
@@ -202,11 +207,8 @@ class Conversation(commands.Cog):
                     
                     # 立即發送「思考中」，確保使用者知道機器人已收到訊息
                     sent_message = await message.channel.send("💬 思考中...")
-                    async def update_status(text):
-                        try:
-                            await sent_message.edit(content=text, allowed_mentions=discord.AllowedMentions.none())
-                        except Exception:
-                            logger.debug('處理狀態更新失敗', exc_info=True)
+                    progress = self._request_progress(sent_message)
+                    update_status = progress.phase
 
                     # 獲取發送訊息用戶的完整上下文（個人資料、標籤、記憶等）
                     logger.info("正在獲取用戶完整上下文...")
@@ -267,8 +269,8 @@ class Conversation(commands.Cog):
                     
                     logger.info("開始生成 LLM 回應...")
                     await update_status('💬 思考中...')
-                    response_text = await self._stream_with_pagination(
-                        message.channel,
+                    response_text = await self._deliver_response(
+                        message.channel, sent_message, progress,
                         self.llm_handler.get_llm_response_stream(
                             str(message.author.id), channel_id, parts,
                             user_message=attachment_question, user_context=full_context,
@@ -278,7 +280,6 @@ class Conversation(commands.Cog):
                             verified_owner=private_owner,
                             status_callback=update_status,
                         ),
-                        initial_msg=sent_message,
                         people=people,
                     )
                     logger.info(f"LLM 回應生成完成，長度: {len(response_text)}")
@@ -309,22 +310,58 @@ class Conversation(commands.Cog):
                         )
                     else:
                         logger.warning("對話處理完成，但沒有生成回應")
-                        await sent_message.edit(content="❌ 抱歉，我無法生成回應。請稍後再試。")
+                        await progress.close()
+                        await progress.edit("❌ 抱歉，我無法生成回應。請稍後再試。")
                 except Exception as e:
                     logger.error(f"生成回應時出錯: {e}", exc_info=True)
+                    if progress:
+                        await progress.close()
                     try:
-                        await message.channel.send('❌ 處理暫時失敗，請稍後重試。')
-                    except:
-                        logger.error("無法發送錯誤訊息")
+                        if progress and not progress.answer_started:
+                            await progress.edit('❌ 處理暫時失敗，請稍後重試。')
+                        else:
+                            await message.channel.send('❌ 回覆未完成，請稍後重試。')
+                    except Exception:
+                        logger.warning("無法發送錯誤訊息", exc_info=True)
+        except asyncio.CancelledError:
+            if not request or not request.cancel_requested:
+                raise
+            await self._mark_cancelled(progress)
         except Exception as e:
             logger.error(f"處理對話時出錯: {e}", exc_info=True)
             await message.channel.send('❌ 處理訊息時出錯，請稍後重試。')
         finally:
+            if request:
+                self.active_requests.end(request)
+            if progress:
+                await progress.close()
             # 處理完成後移除訊息標記
             if message_key and message_key in self.processing_messages:
                 self.processing_messages.remove(message_key)
 
-    async def _stream_with_pagination(self, channel, stream_gen, initial_msg=None, people=None) -> str:
+    @staticmethod
+    def _request_progress(sent_message):
+        async def edit(text):
+            await sent_message.edit(content=text, allowed_mentions=discord.AllowedMentions.none())
+        return RequestProgress(edit)
+
+    @staticmethod
+    async def _mark_cancelled(progress):
+        if progress:
+            await progress.close()
+            if not progress.answer_started:
+                try:
+                    await progress.edit("⏹️ 已停止這則請求。")
+                except Exception:
+                    logger.debug("無法更新已取消的訊息", exc_info=True)
+
+    async def _deliver_response(self, channel, sent_message, progress, stream, people=None):
+        # Close a suspended model stream even if cancellation happens during a Discord edit.
+        async with aclosing(stream):
+            return await self._stream_with_pagination(
+                channel, stream, initial_msg=sent_message, people=people, on_answer=progress.start_answer)
+
+    async def _stream_with_pagination(self, channel, stream_gen, initial_msg=None, people=None, on_answer=None) -> str:
         """串流 LLM 回應並自動分頁（Discord 單則訊息上限 2000 字元）"""
         LIMIT = 1900  # 留緩衝避免邊界錯誤
         _AM = discord.AllowedMentions(users=[discord.Object(id=int(uid)) for uid in people] if people else True, roles=False, everyone=False,replied_user=False)
@@ -345,6 +382,9 @@ class Conversation(commands.Cog):
         async for chunk in stream_gen:
             if not chunk:
                 continue
+            if on_answer is not None and chunk.strip():
+                await on_answer()
+                on_answer = None
             full_response += chunk
             current_page += chunk
 
@@ -435,8 +475,27 @@ class Conversation(commands.Cog):
                 if i < len(parts) - 1:
                     await asyncio.sleep(1)
 
+    @commands.hybrid_command(name="cancel", description="停止你在這個頻道的 AI 請求")
+    async def cancel_request(self, ctx):
+        count = self.active_requests.cancel(ctx.channel.id, ctx.author.id)
+        message = (
+            f"⏹️ 已要求停止 {count} 個本頻道的 AI 請求。已送出的回覆或已執行的動作不會撤回。"
+            if count else "這個頻道沒有你正在處理中的 AI 請求。"
+        )
+        await ctx.send(message, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
     @commands.command(name="chat", help="與 AI 助手聊天")
     async def chat(self, ctx, *, message: str):
+        request = self.active_requests.begin(ctx.channel.id, ctx.author.id)
+        try:
+            await self._chat_response(ctx, message, request)
+        except asyncio.CancelledError:
+            if not request.cancel_requested:
+                raise
+        finally:
+            self.active_requests.end(request)
+
+    async def _chat_response(self, ctx, message, request):
         if await self._is_prompt_injection(message):
             rejection_response = await self.llm_handler.get_injection_rejection_response(message)
             await ctx.send(rejection_response)
@@ -461,6 +520,7 @@ class Conversation(commands.Cog):
         )
             
         async with ctx.typing():
+            progress = None
             try:
                 channel_id = str(ctx.author.id) if isinstance(ctx.channel, discord.DMChannel) else str(ctx.channel.id)
                 
@@ -472,11 +532,14 @@ class Conversation(commands.Cog):
                 if user_context:
                     parts.insert(0, {"text": f"【用戶 {ctx.author.display_name} 的個人資訊】\n{user_context}"})
                 
-                response_text = await self._stream_with_pagination(
-                    ctx.channel,
+                sent_message = await ctx.send("💬 思考中...")
+                progress = self._request_progress(sent_message)
+                response_text = await self._deliver_response(
+                    ctx.channel, sent_message, progress,
                     self.llm_handler.get_llm_response_stream(
                         str(ctx.author.id), channel_id, parts,
                         user_message=message, user_context=user_context,
+                        status_callback=progress.phase,
                     ),
                 )
 
@@ -493,11 +556,24 @@ class Conversation(commands.Cog):
                         }
                     )
                 else:
-                    await ctx.send("❌ 抱歉，我無法生成回應。請稍後再試。")
+                    await progress.close()
+                    await progress.edit("❌ 抱歉，我無法生成回應。請稍後再試。")
 
+            except asyncio.CancelledError:
+                if not request.cancel_requested:
+                    raise
+                await self._mark_cancelled(progress)
             except Exception as e:
                 logger.error(f"聊天命令出錯: {e}", exc_info=True)
-                await ctx.send(f"抱歉，生成回應時出現錯誤: {str(e)}")
+                if progress:
+                    await progress.close()
+                if progress and not progress.answer_started:
+                    await progress.edit("❌ 處理暫時失敗，請稍後重試。")
+                else:
+                    await ctx.send("❌ 回覆未完成，請稍後重試。")
+            finally:
+                if progress:
+                    await progress.close()
 
     @commands.command(name="clear_chat", help="清除與 AI 助手的對話歷史")
     async def clear_chat(self, ctx):
