@@ -79,6 +79,13 @@ class ConfirmedMemory:
                 WHERE guild=? AND channel=? AND user=? ORDER BY updated_at DESC,key""", scope.params).fetchall()
         return [MemoryFact(*row) for row in rows]
 
+    def find(self, scope, title):
+        _, key = _key(title)
+        with closing(self._connect()) as db:
+            row = db.execute("""SELECT title,value,source_id,updated_at FROM confirmed_fact
+                WHERE guild=? AND channel=? AND user=? AND key=?""", (*scope.params,key)).fetchone()
+        return MemoryFact(*row) if row else None
+
     def forget(self, scope, title):
         _, key = _key(title)
         with closing(self._connect()) as db, db:

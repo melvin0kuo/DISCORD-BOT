@@ -56,8 +56,7 @@ class Conversation(commands.Cog):
         channel_id = message.channel.id
         logger.info(
             f"[訊息記錄] 用戶: {message.author.display_name}({message.author.id}) | "
-            f"頻道: {channel_name}({channel_id}) | "
-            f"內容: {message.content}"
+            f"頻道: {channel_name}({channel_id})"
         )
         
         if message.content.startswith(config.PREFIX):
@@ -94,7 +93,7 @@ class Conversation(commands.Cog):
             logger.info(
                 f"[互動觸發] 用戶: {message.author}({message.author.id}) | "
                 f"頻道: {channel_name}({channel_id}) | "
-                f"私訊: {is_dm} | 提及: {is_mentioned} | 回覆: {is_reply_to_bot} | 內容: {message.content}"
+                f"私訊: {is_dm} | 提及: {is_mentioned} | 回覆: {is_reply_to_bot}"
             )
             self.bot.loop.create_task(self.handle_conversation(message, is_dm, is_mentioned, is_reply_to_bot, message_key))
 
@@ -133,6 +132,42 @@ class Conversation(commands.Cog):
         relevant.update(re.findall(r'"評論者ID":\s*"(\d+)"',text))
         return text,{uid:names for uid,names in people.items() if uid in relevant}
 
+
+    async def _handle_memory_language(self, message, content):
+        from utils.confirmed_memory import MemoryScope
+        from utils.memory_intents import parse_memory_intent
+
+        intent = parse_memory_intent(content)
+        if intent is None:
+            return False
+        actor = str(message.author.id)
+        scope = MemoryScope(str(message.guild.id) if message.guild else "dm",
+                            str(message.channel.id) if message.guild else actor, actor)
+        allowed = discord.AllowedMentions.none()
+        try:
+            if intent.action == "confirm_clear":
+                reply = "清除整個頻道的 Bot 記憶無法復原。請用 /memory clear 並把 confirm 設為 True。"
+            else:
+                db = self.llm_handler.confirmed_memory
+                if intent.action == "set":
+                    fact = db.set(scope,intent.key,intent.value,str(message.id))
+                    reply = f"已記住「{fact.title}」。只會用在這個頻道。"
+                elif intent.action == "forget":
+                    gone = db.forget(scope,intent.key)
+                    reply = ("已忘記這筆確認記憶。若也要刪除舊聊天記憶，請用 /memory clear。"
+                             if gone else "這個頻道沒有這筆確認記憶。")
+                else:
+                    fact = db.find(scope,intent.key)
+                    reply = (f"你在這個頻道確認的「{fact.title}」是：{fact.value}" if fact
+                             else "這個頻道沒有你確認過的這筆記憶。")
+            await message.channel.send(reply, allowed_mentions=allowed)
+        except ValueError as exc:
+            await message.channel.send(str(exc),allowed_mentions=allowed)
+        except Exception:
+            logger.exception("記憶捷徑未完成")
+            await message.channel.send("記憶操作沒有完整完成，請再確認或稍後重試。",allowed_mentions=allowed)
+        return True
+
     async def handle_conversation(self, message, is_dm=False, is_mentioned=False, is_reply_to_bot=False, message_key=None):
         request = progress = None
         try:
@@ -167,6 +202,9 @@ class Conversation(commands.Cog):
                 await message.channel.send('🔒 請在私訊中詢問受保護的實作資訊。' if owner else REFUSAL)
                 return
 
+            if (is_dm or is_mentioned) and await self._handle_memory_language(message, content):
+                return
+
             router=getattr(self,'music_intents',None)
             if router and await router.dispatch_explicit(message,content):
                 return
@@ -174,7 +212,7 @@ class Conversation(commands.Cog):
             if not content and not message.attachments and not message.reference:
                 await message.channel.send(f"{random.choice(self.greetings)}，有什麼我能幫你的嗎？")
                 return
-            logger.info(f"用戶 {message.author.name} ({message.author.id}) 的訊息: {content}")
+            logger.info("處理聊天請求 user=%s message=%s",message.author.id,message.id)
             
             # 確保用戶在新資料庫中存在
             user_db.add_or_update_user(

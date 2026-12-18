@@ -35,11 +35,12 @@ class ConversationMemoryCommands(commands.Cog):
     @staticmethod
     def _memory_scope(interaction):
         from utils.confirmed_memory import MemoryScope
-        return MemoryScope(str(interaction.guild_id or "dm"), str(interaction.channel_id), str(interaction.user.id))
+        scope_channel = interaction.channel_id if interaction.guild_id else interaction.user.id
+        return MemoryScope(str(interaction.guild_id or "dm"), str(scope_channel), str(interaction.user.id))
 
     @staticmethod
-    def _memory_source(scope, fact):
-        return (f"｜〈https://discord.com/channels/{scope.guild if scope.guild != 'dm' else '@me'}/{scope.channel}/{fact.source_id}〉"
+    def _memory_source(scope, fact, actual_channel):
+        return (f"｜〈https://discord.com/channels/{scope.guild if scope.guild != 'dm' else '@me'}/{actual_channel}/{fact.source_id}〉"
                 if fact.source_id else "｜由你在此頻道確認")
 
     @memory.command(name="set", description="記住一件事；同名會更正，不保留舊值")
@@ -67,7 +68,7 @@ class ConversationMemoryCommands(commands.Cog):
         except ValueError as error:
             return await interaction.followup.send(str(error), ephemeral=True)
         await interaction.followup.send(
-            f"已儲存「{fact.title}」。同名舊值已被取代。" + self._memory_source(scope,fact),
+            f"已儲存「{fact.title}」。同名舊值已被取代。" + self._memory_source(scope,fact,interaction.channel_id),
             ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     @memory.command(name="list", description="查看本頻道的已確認記憶、日期與來源")
@@ -78,7 +79,7 @@ class ConversationMemoryCommands(commands.Cog):
         scope = self._memory_scope(interaction)
         facts = handler.confirmed_memory.list(scope)
         start = (page - 1) * 5
-        lines = [f"• {f.title}：{f.value[:140]}{'…' if len(f.value)>140 else ''}〔{f.updated_at[:10]}〕{self._memory_source(scope,f)}"
+        lines = [f"• {f.title}：{f.value[:140]}{'…' if len(f.value)>140 else ''}〔{f.updated_at[:10]}〕{self._memory_source(scope,f,interaction.channel_id)}"
                  for f in facts[start:start+5]]
         header = f"本頻道共有 {len(facts)} 筆記憶，這是第 {page} 頁。"
         await interaction.response.send_message(header + ("\n" + "\n".join(lines) if lines else "\n本頁沒有記憶。"),
