@@ -66,7 +66,7 @@ class TextToSpeech(commands.Cog):
                  "en": "en-US-JennyNeural"}[language]
         await asyncio.wait_for(edge_tts.Communicate(text, voice).save(str(output)), 25)
 
-    async def enqueue(self, guild, member, text, origin):
+    async def enqueue(self, guild, member, text, origin, *, watched_message=None):
         settings = self.settings_for(guild)
         if (settings.get("scope", "everyone") == "allowlist"
                 and member.id not in settings.get("allowed", [])
@@ -87,7 +87,7 @@ class TextToSpeech(commands.Cog):
         queue = self.queues.setdefault(guild.id, asyncio.Queue(maxsize=8))
         if queue.full():
             return "朗讀佇列已滿，請稍後再試。"
-        queue.put_nowait((member, source, text, origin))
+        queue.put_nowait((member, source, text, origin, watched_message))
         if guild.id not in self.workers:
             self.workers[guild.id] = asyncio.create_task(self.worker(guild, queue))
         return None
@@ -111,10 +111,17 @@ class TextToSpeech(commands.Cog):
         try:
             while True:
                 try:
-                    member, channel, text, origin = await asyncio.wait_for(queue.get(), 300)
+                    member, channel, text, origin, watched_message = await asyncio.wait_for(queue.get(), 300)
                 except TimeoutError:
                     break
                 try:
+                    if getattr(member.voice, "channel", None) != channel:
+                        continue
+                    if watched_message is not None:
+                        try:
+                            await asyncio.wait_for(watched_message.add_reaction("✅"), 3)
+                        except (discord.HTTPException, TimeoutError):
+                            logger.debug("無法對監聽訊息加上朗讀確認，繼續朗讀")
                     with tempfile.TemporaryDirectory(prefix="discord-tts-") as directory:
                         output = Path(directory) / "speech.audio"
                         await self.synthesize(text, output)
@@ -205,7 +212,8 @@ class TextToSpeech(commands.Cog):
             prefixes = (prefixes,)
         if self.bot.user in message.mentions or message.content.startswith(tuple(prefixes)):
             return
-        await self.enqueue(message.guild, message.author, message.content, message.channel)
+        await self.enqueue(message.guild, message.author, message.content, message.channel,
+                           watched_message=message)
 
     async def route_mention(self, message):
         if (not message.guild or self.bot.user not in message.mentions

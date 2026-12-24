@@ -36,3 +36,33 @@ def test_tts_cannot_take_over_music_connection(tmp_path, monkeypatch):
     result = asyncio.run(cog.enqueue(guild, member, "測試", object()))
     assert "另一個語音連線" in result
     assert not cog.workers
+
+
+def test_watched_message_is_reacted_to_before_synthesis(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    bot = SimpleNamespace(user=object(), get_prefix=AsyncMock(return_value="!"))
+    cog = TextToSpeech(bot)
+    voice = SimpleNamespace(id=30)
+    guild = SimpleNamespace(id=20, voice_client=None)
+    member = SimpleNamespace(bot=False, voice=SimpleNamespace(channel=voice))
+    channel = SimpleNamespace(id=40)
+    message = SimpleNamespace(guild=guild, author=member, channel=channel,
+                              mentions=[], content="測試", add_reaction=AsyncMock())
+    cog.settings_for(guild)["watch"] = [channel.id]
+    synthesis_started = asyncio.Event()
+
+    async def synthesize(text, output):
+        synthesis_started.set()
+        await asyncio.Future()
+
+    cog.synthesize = synthesize
+
+    async def check():
+        await cog.on_message(message)
+        try:
+            await asyncio.wait_for(synthesis_started.wait(), 1)
+            message.add_reaction.assert_awaited_once_with("✅")
+        finally:
+            await cog.cog_unload()
+
+    asyncio.run(check())
