@@ -92,6 +92,20 @@ class TextToSpeech(commands.Cog):
             self.workers[guild.id] = asyncio.create_task(self.worker(guild, queue))
         return None
 
+    @staticmethod
+    async def wait_for_voice_audio(client, guild):
+        voice = guild.me.voice if guild.me else None
+        if voice and (voice.mute or voice.self_mute or voice.suppress):
+            raise discord.ClientException("Bot 在語音頻道被靜音或禁止發言。")
+        if not client.channel.permissions_for(guild.me).speak:
+            raise discord.ClientException("Bot 在目前頻道沒有發言權限。")
+        state = client._connection
+        deadline = asyncio.get_running_loop().time() + 8
+        while state.dave_protocol_version and not state.can_encrypt:
+            if asyncio.get_running_loop().time() >= deadline:
+                raise discord.ClientException("Discord 語音加密尚未就緒，請重新連線。")
+            await asyncio.sleep(0.1)
+
     async def worker(self, guild, queue):
         client = None
         try:
@@ -121,17 +135,20 @@ class TextToSpeech(commands.Cog):
                                         continue
                                     client = await channel.connect(timeout=15, self_deaf=True)
                             self.clients[guild.id] = client
+                        await self.wait_for_voice_audio(client, guild)
                         done = asyncio.Event()
                         loop = asyncio.get_running_loop()
+                        playback_errors = []
                         def finished(error):
                             if error:
-                                logger.warning("朗讀播放失敗: %s", type(error).__name__)
+                                playback_errors.append(error)
                             loop.call_soon_threadsafe(done.set)
                         executable = os.getenv("TTS_FFMPEG")
                         if not executable:
                             from imageio_ffmpeg import get_ffmpeg_exe
                             executable = get_ffmpeg_exe()
                         audio = discord.FFmpegPCMAudio(str(output), executable=executable)
+                        starting_sequence = client.sequence
                         try:
                             client.play(audio, after=finished)
                         except Exception:
@@ -139,8 +156,22 @@ class TextToSpeech(commands.Cog):
                             raise
                         try:
                             await asyncio.wait_for(done.wait(), 90)
+                            if playback_errors:
+                                raise playback_errors[0]
+                            logger.info("朗讀完成 guild=%s channel=%s packets=%s dave=%s ready=%s",
+                                        guild.id, channel.id, (client.sequence - starting_sequence) % 65536,
+                                        client._connection.dave_protocol_version, client._connection.can_encrypt)
                         finally:
                             client.stop()
+                except discord.ClientException as error:
+                    logger.warning("語音朗讀未完成 guild=%s: %s", guild.id, error)
+                    if client and guild.voice_client is client:
+                        await client.disconnect(force=True)
+                        client = None
+                    try:
+                        await origin.send(f"朗讀失敗：{error}")
+                    except discord.HTTPException:
+                        logger.warning("無法傳送朗讀失敗通知")
                 except Exception:
                     logger.exception("朗讀失敗")
                     try:
