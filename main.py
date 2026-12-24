@@ -602,6 +602,7 @@ async def load_extensions():
     
     # 檢查是否已經載入，避免重複載入
     extensions_to_load = [
+        ("cogs.tts", "TTS cog"),
         ("cogs.conversation", "conversation cog"),
         ("cogs.music", "music cog"),
         ("cogs.slash_commands", "slash commands cog"),

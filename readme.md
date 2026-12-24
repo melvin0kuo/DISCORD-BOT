@@ -149,3 +149,10 @@ python -m ruff check main.py config.py setup_wizard.py cogs utils tests --select
 ---
 
 由 [melvin0kuo](https://github.com/melvin0kuo) 維護 · [MIT License](LICENSE) · [部署指南](docs/getting-started.md) · [完整功能](docs/features.md)
+# 語音朗讀
+
+加入語音頻道後，用 `/say` 或 `!say 文字` 朗讀。使用 `/tts skip` 跳過當前句子，或 `/tts leave` 清除佇列並離開。朗讀閒置五分鐘後會離開。
+
+有管理伺服器權限的成員可用 `/tts configure` 啟用目前文字頻道的監聽、設定白名單、指定語音頻道或調整字數。開啟 `mention` 後也可用 `@Bot 朗讀 文字`。監聽和提及朗讀預設關閉。
+
+本機 GPT-SoVITS 啟動於 `127.0.0.1:9880` 時，在 `.env` 設定 `TTS_REF_AUDIO`、`TTS_PROMPT_TEXT` 和 `TTS_PROMPT_LANG` 即可接入。自訂音色由語音服務載入權重。服務未設定或合成失敗時會以 Edge TTS 朗讀，文字會送到該語音服務。Bot 只有一個語音連線，同一伺服器的朗讀和音樂需分開使用。

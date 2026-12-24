@@ -1,5 +1,7 @@
 # Standard LM Studio / Gemini runtime; legacy training packages are not required.
-discord.py>=2.7.1
+discord.py[voice]>=2.7.1
+edge-tts>=7.0
+imageio-ffmpeg>=0.6
 wavelink>=3.5.2
 python-dotenv>=0.19.0
 requests>=2.26.0

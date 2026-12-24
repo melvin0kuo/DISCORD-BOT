@@ -50,6 +50,9 @@ class Conversation(commands.Cog):
     async def on_message(self, message):
         if message.author.bot:
             return
+        tts = self.bot.get_cog("TextToSpeech")
+        if tts is not None and await tts.route_mention(message):
+            return
         
         # 記錄所有訊息到日誌
         channel_name = getattr(message.channel, 'name', 'DM')

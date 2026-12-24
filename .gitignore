@@ -32,6 +32,7 @@ LOCAL_MODEL_USE_FLASH_ATTN/
 ## 自動生成 / 快取
 data/lavalink_servers.json
 data/autoplay_config.json
+data/tts_guilds.json
 
 ## Lavalink 備份 jar
 Lavalink/*_backup.jar

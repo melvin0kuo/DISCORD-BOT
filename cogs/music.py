@@ -389,6 +389,12 @@ class LoadPlaylistModal(PlaybackInteractionGuard, discord.ui.Modal):
         await interaction.response.send_message(f"✅ 已載入播放列表 '{playlist_name}' ({loaded_count}/{len(playlist_data)} 首歌曲)", ephemeral=True)
 
 class EnhancedMusic(commands.Cog):
+    async def cog_check(self, ctx):
+        if isinstance(getattr(ctx, "voice_client", None), discord.VoiceClient):
+            await ctx.send("Bot 正在朗讀，請先使用 /tts leave。", ephemeral=True)
+            return False
+        return True
+
     def __init__(self, bot):
         self.bot = bot
         self.queues = {}  # guild_id -> MusicQueue
@@ -1122,6 +1128,8 @@ class EnhancedMusic(commands.Cog):
         lock = self._voice_locks.setdefault(guild.id, asyncio.Lock())
         async with lock:
             current = guild.voice_client
+            if isinstance(current, discord.VoiceClient):
+                raise RuntimeError('Bot 正在朗讀，請先使用 /tts leave')
             if current and isinstance(current, VoicePlayer):
                 if not await current.refresh_playback_state():
                     await current.disconnect(force=True)

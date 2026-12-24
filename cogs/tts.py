@@ -1,0 +1,262 @@
+"""Read Discord text in voice without taking over the music player's connection."""
+import asyncio
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import tempfile
+
+import aiohttp
+import discord
+from discord.ext import commands
+
+logger = logging.getLogger(__name__)
+
+
+class TextToSpeech(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        self.settings_file = Path("data/tts_guilds.json")
+        self.settings = (json.loads(self.settings_file.read_text(encoding="utf-8"))
+                         if self.settings_file.exists() else {})
+        self.queues = {}
+        self.workers = {}
+        self.clients = {}
+
+    def settings_for(self, guild):
+        return self.settings.setdefault(str(guild.id), {})
+
+    def save(self):
+        self.settings_file.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.settings_file.with_suffix(".tmp")
+        temporary.write_text(json.dumps(self.settings, indent=2), encoding="utf-8")
+        temporary.replace(self.settings_file)
+
+    async def synthesize(self, text, output):
+        language = ("ja" if re.search(r"[ぁ-ヿ]", text) else
+                    "zh" if re.search(r"[一-鿿]", text) else "en")
+        reference = os.getenv("TTS_REF_AUDIO", "")
+        transcript = os.getenv("TTS_PROMPT_TEXT", "")
+        if reference and transcript:
+            payload = {
+                "text": text, "text_lang": language, "ref_audio_path": reference,
+                "prompt_text": transcript, "prompt_lang": os.getenv("TTS_PROMPT_LANG", "ja"),
+                "media_type": "wav", "streaming_mode": False,
+            }
+            try:
+                async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35)) as session:
+                    async with session.post("http://127.0.0.1:9880/tts", json=payload,
+                                            allow_redirects=False) as response:
+                        response.raise_for_status()
+                        with output.open("wb") as file:
+                            async for chunk in response.content.iter_chunked(65536):
+                                if file.tell() + len(chunk) > 20_000_000:
+                                    raise ValueError("TTS audio exceeds limit")
+                                file.write(chunk)
+                        with output.open("rb") as file:
+                            if file.read(4) != b"RIFF":
+                                raise ValueError("TTS did not return a WAV file")
+                return
+            except (aiohttp.ClientError, TimeoutError, ValueError):
+                logger.warning("GPT-SoVITS 合成失敗，切換至備援語音")
+        import edge_tts
+
+        voice = {"zh": "zh-TW-HsiaoChenNeural", "ja": "ja-JP-NanamiNeural",
+                 "en": "en-US-JennyNeural"}[language]
+        await asyncio.wait_for(edge_tts.Communicate(text, voice).save(str(output)), 25)
+
+    async def enqueue(self, guild, member, text, origin):
+        settings = self.settings_for(guild)
+        if (settings.get("scope", "everyone") == "allowlist"
+                and member.id not in settings.get("allowed", [])
+                and not member.guild_permissions.manage_guild
+                and not await self.bot.is_owner(member)):
+            return "你不在這台伺服器的朗讀白名單。"
+        source = getattr(member.voice, "channel", None)
+        if source is None or source.id != settings.get("voice", source.id):
+            return "請先加入指定的語音頻道。"
+        client = guild.voice_client
+        if client and (not isinstance(client, discord.VoiceClient) or client.channel != source):
+            return "Bot 正在使用另一個語音連線。請先讓該服務離開。"
+        text = re.sub(r"https?://\S+|<[@#:][^>]*>", "", text).strip()
+        if not text or len(text) > settings.get("max_chars", 120):
+            return f"請輸入 1 到 {settings.get('max_chars', 120)} 字的朗讀內容。"
+        if settings.get("read_name", False):
+            text = f"{member.display_name}說，{text}"
+        queue = self.queues.setdefault(guild.id, asyncio.Queue(maxsize=8))
+        if queue.full():
+            return "朗讀佇列已滿，請稍後再試。"
+        queue.put_nowait((member, source, text, origin))
+        if guild.id not in self.workers:
+            self.workers[guild.id] = asyncio.create_task(self.worker(guild, queue))
+        return None
+
+    async def worker(self, guild, queue):
+        client = None
+        try:
+            while True:
+                try:
+                    member, channel, text, origin = await asyncio.wait_for(queue.get(), 300)
+                except TimeoutError:
+                    break
+                try:
+                    with tempfile.TemporaryDirectory(prefix="discord-tts-") as directory:
+                        output = Path(directory) / "speech.audio"
+                        await self.synthesize(text, output)
+                        if getattr(member.voice, "channel", None) != channel:
+                            continue
+                        current = guild.voice_client
+                        if current is not None and (current is not client or current.channel != channel):
+                            await origin.send("語音頻道正在使用，已略過這段朗讀。")
+                            continue
+                        if current is None:
+                            music = self.bot.get_cog("EnhancedMusic")
+                            if music is None:
+                                client = await channel.connect(timeout=15, self_deaf=True)
+                            else:
+                                lock = music._voice_locks.setdefault(guild.id, asyncio.Lock())
+                                async with lock:
+                                    if guild.voice_client is not None:
+                                        continue
+                                    client = await channel.connect(timeout=15, self_deaf=True)
+                            self.clients[guild.id] = client
+                        done = asyncio.Event()
+                        loop = asyncio.get_running_loop()
+                        def finished(error):
+                            if error:
+                                logger.warning("朗讀播放失敗: %s", type(error).__name__)
+                            loop.call_soon_threadsafe(done.set)
+                        executable = os.getenv("TTS_FFMPEG")
+                        if not executable:
+                            from imageio_ffmpeg import get_ffmpeg_exe
+                            executable = get_ffmpeg_exe()
+                        audio = discord.FFmpegPCMAudio(str(output), executable=executable)
+                        try:
+                            client.play(audio, after=finished)
+                        except Exception:
+                            audio.cleanup()
+                            raise
+                        try:
+                            await asyncio.wait_for(done.wait(), 90)
+                        finally:
+                            client.stop()
+                except Exception:
+                    logger.exception("朗讀失敗")
+                    try:
+                        await origin.send("朗讀失敗，請確認 Bot 的語音權限或稍後再試。")
+                    except discord.HTTPException:
+                        logger.warning("無法傳送朗讀失敗通知")
+        finally:
+            try:
+                if client and guild.voice_client is client:
+                    await client.disconnect(force=True)
+            finally:
+                self.clients.pop(guild.id, None)
+                self.queues.pop(guild.id, None)
+                self.workers.pop(guild.id, None)
+
+    async def cog_unload(self):
+        tasks = list(self.workers.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    @commands.Cog.listener()
+    async def on_message(self, message):
+        if not message.guild or message.author.bot:
+            return
+        settings = self.settings_for(message.guild)
+        if message.channel.id not in settings.get("watch", []):
+            return
+        prefixes = await self.bot.get_prefix(message)
+        if isinstance(prefixes, str):
+            prefixes = (prefixes,)
+        if self.bot.user in message.mentions or message.content.startswith(tuple(prefixes)):
+            return
+        await self.enqueue(message.guild, message.author, message.content, message.channel)
+
+    async def route_mention(self, message):
+        if (not message.guild or self.bot.user not in message.mentions
+                or not self.settings_for(message.guild).get("mention", False)):
+            return False
+        match = re.fullmatch(rf"<@!?{self.bot.user.id}>\s+(?:朗讀|朗读|say)\s+(.+)",
+                             message.content.strip(), re.S)
+        if not match:
+            return False
+        error = await self.enqueue(message.guild, message.author, match[1], message.channel)
+        if error:
+            await message.channel.send(error)
+        return True
+
+    @commands.hybrid_command(name="say", description="在語音頻道朗讀文字")
+    @commands.guild_only()
+    async def say(self, ctx, *, text: str):
+        error = await self.enqueue(ctx.guild, ctx.author, text, ctx.channel)
+        await ctx.send(error or "已加入朗讀佇列。", ephemeral=True)
+
+    @commands.hybrid_group(name="tts", description="管理朗讀及控制朗讀播放", fallback="show")
+    @commands.guild_only()
+    async def tts(self, ctx):
+        settings = self.settings_for(ctx.guild)
+        watched = ", ".join(f"<#{channel}>" for channel in settings.get("watch", [])) or "未設定"
+        await ctx.send(f"朗讀監聽 {watched}\n單則上限 {settings.get('max_chars', 120)} 字",
+                       allowed_mentions=discord.AllowedMentions.none(), ephemeral=True)
+
+    @tts.command(name="configure", description="更改本伺服器朗讀設定")
+    @commands.has_guild_permissions(manage_guild=True)
+    async def configure(self, ctx, watch: bool | None = None, max_chars: int | None = None,
+                        read_name: bool | None = None, restricted: bool | None = None,
+                        member: discord.Member | None = None, allow: bool = True,
+                        voice: discord.VoiceChannel | None = None, follow: bool = False,
+                        mention: bool | None = None):
+        if max_chars is not None and not 10 <= max_chars <= 1000:
+            await ctx.send("字數上限必須介於 10 到 1000。", ephemeral=True)
+            return
+        settings = self.settings_for(ctx.guild)
+        if watch is not None:
+            channels = set(settings.get("watch", []))
+            (channels.add if watch else channels.discard)(ctx.channel.id)
+            settings["watch"] = sorted(channels)
+        if max_chars is not None:
+            settings["max_chars"] = max_chars
+        if read_name is not None:
+            settings["read_name"] = read_name
+        if mention is not None:
+            settings["mention"] = mention
+        if restricted is not None:
+            settings["scope"] = "allowlist" if restricted else "everyone"
+        if member is not None:
+            allowed = set(settings.get("allowed", []))
+            (allowed.add if allow else allowed.discard)(member.id)
+            settings["allowed"] = sorted(allowed)
+        if follow:
+            settings.pop("voice", None)
+        elif voice is not None:
+            settings["voice"] = voice.id
+        self.save()
+        await ctx.send("朗讀設定已更新。", ephemeral=True)
+
+    @tts.command(name="skip", description="跳過目前正在朗讀的句子")
+    async def skip(self, ctx):
+        client = ctx.guild.voice_client
+        if client and self.clients.get(ctx.guild.id) is client and getattr(ctx.author.voice, "channel", None) == client.channel:
+            client.stop()
+            await ctx.send("已跳過。", ephemeral=True)
+        else:
+            await ctx.send("目前沒有同頻道的朗讀。", ephemeral=True)
+
+    @tts.command(name="leave", description="停止朗讀並離開語音頻道")
+    async def leave(self, ctx):
+        client = ctx.guild.voice_client
+        task = self.workers.get(ctx.guild.id)
+        if task and client and self.clients.get(ctx.guild.id) is client and getattr(ctx.author.voice, "channel", None) == client.channel:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            await ctx.send("已停止朗讀並離開。", ephemeral=True)
+        else:
+            await ctx.send("目前沒有同頻道的朗讀。", ephemeral=True)
+
+
+async def setup(bot):
+    await bot.add_cog(TextToSpeech(bot))
