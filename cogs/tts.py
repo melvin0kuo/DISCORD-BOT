@@ -23,6 +23,7 @@ class TextToSpeech(commands.Cog):
         self.queues = {}
         self.workers = {}
         self.clients = {}
+        self.toggle_locks = {}
 
     def settings_for(self, guild):
         return self.settings.setdefault(str(guild.id), {})
@@ -68,11 +69,16 @@ class TextToSpeech(commands.Cog):
 
     async def enqueue(self, guild, member, text, origin, *, watched_message=None):
         settings = self.settings_for(guild)
+        if not settings.get("enabled", True):
+            return "此伺服器的朗讀功能已關閉。"
         if (settings.get("scope", "everyone") == "allowlist"
                 and member.id not in settings.get("allowed", [])
                 and not member.guild_permissions.manage_guild
                 and not await self.bot.is_owner(member)):
             return "你不在這台伺服器的朗讀白名單。"
+        # A server switch may change while the owner check awaits Discord.
+        if not settings.get("enabled", True):
+            return "此伺服器的朗讀功能已關閉。"
         source = getattr(member.voice, "channel", None)
         if source is None or source.id != settings.get("voice", source.id):
             return "請先加入指定的語音頻道。"
@@ -205,7 +211,7 @@ class TextToSpeech(commands.Cog):
         if not message.guild or message.author.bot:
             return
         settings = self.settings_for(message.guild)
-        if message.channel.id not in settings.get("watch", []):
+        if not settings.get("enabled", True) or message.channel.id not in settings.get("watch", []):
             return
         prefixes = await self.bot.get_prefix(message)
         if isinstance(prefixes, str):
@@ -239,8 +245,40 @@ class TextToSpeech(commands.Cog):
     async def tts(self, ctx):
         settings = self.settings_for(ctx.guild)
         watched = ", ".join(f"<#{channel}>" for channel in settings.get("watch", [])) or "未設定"
-        await ctx.send(f"朗讀監聽 {watched}\n單則上限 {settings.get('max_chars', 120)} 字",
+        status = "開啟" if settings.get("enabled", True) else "關閉"
+        await ctx.send(f"伺服器朗讀 {status}\n朗讀監聽 {watched}\n單則上限 {settings.get('max_chars', 120)} 字",
                        allowed_mentions=discord.AllowedMentions.none(), ephemeral=True)
+
+    @tts.command(name="toggle", description="開啟或關閉本伺服器所有朗讀")
+    @discord.app_commands.describe(enabled="True 開啟，False 關閉並停止目前朗讀")
+    @commands.guild_only()
+    @commands.has_guild_permissions(manage_guild=True)
+    async def toggle(self, ctx, enabled: bool):
+        guild_id = ctx.guild.id
+        async with self.toggle_locks.setdefault(guild_id, asyncio.Lock()):
+            settings = self.settings_for(ctx.guild)
+            previous = settings.get("enabled")
+            settings["enabled"] = enabled
+            try:
+                self.save()
+            except OSError:
+                if previous is None:
+                    settings.pop("enabled", None)
+                else:
+                    settings["enabled"] = previous
+                logger.exception("無法儲存伺服器朗讀開關")
+                await ctx.send("無法儲存朗讀開關，請稍後再試。", ephemeral=True)
+                return
+            if not enabled:
+                task = self.workers.get(guild_id)
+                if task is not None:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                # A task cancelled before it starts never enters its cleanup.
+                self.workers.pop(guild_id, None)
+                self.queues.pop(guild_id, None)
+        await ctx.send("✅ 已開啟本伺服器的朗讀。" if enabled else
+                       "⏹️ 已關閉本伺服器的朗讀並清空佇列。", ephemeral=True)
 
     @tts.command(name="configure", description="更改本伺服器朗讀設定")
     @commands.has_guild_permissions(manage_guild=True)

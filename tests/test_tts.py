@@ -5,6 +5,32 @@ from unittest.mock import AsyncMock
 from cogs.tts import TextToSpeech
 
 
+def test_server_switch_stops_queue_and_persists_by_guild(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cog = TextToSpeech(SimpleNamespace())
+    guild = SimpleNamespace(id=20, voice_client=None)
+    other_guild = SimpleNamespace(id=21, voice_client=None)
+    member = SimpleNamespace(voice=SimpleNamespace(channel=SimpleNamespace(id=30)))
+    ctx = SimpleNamespace(guild=guild, send=AsyncMock())
+    cog.settings_for(guild)["watch"] = [40]
+
+    async def check():
+        assert await cog.enqueue(guild, member, "測試", None) is None
+        task = cog.workers[guild.id]
+        await cog.toggle.callback(cog, ctx, False)
+        assert task.cancelled()
+        assert guild.id not in cog.queues and guild.id not in cog.workers
+        assert "已關閉" in await cog.enqueue(guild, member, "測試", None)
+        reloaded = TextToSpeech(SimpleNamespace())
+        assert reloaded.settings_for(guild) == {"watch": [40], "enabled": False}
+        assert "enabled" not in reloaded.settings_for(other_guild)
+        await cog.toggle.callback(cog, ctx, True)
+        assert await cog.enqueue(guild, member, "測試", None) is None
+        await cog.cog_unload()
+
+    asyncio.run(check())
+
+
 def test_explicit_mention_does_not_intercept_conversation(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     bot = SimpleNamespace(user=SimpleNamespace(id=10))
