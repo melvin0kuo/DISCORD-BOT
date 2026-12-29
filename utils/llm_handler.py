@@ -605,7 +605,10 @@ class LLMHandler:
         messages.append({"role": "user", "content": user_content})
         from utils.context_budget import count_if_needed, fit_context
         tools_schema = self._get_tools_schema()
-        max_input = getattr(config,'LMSTUDIO_CONTEXT_LENGTH',32768)-getattr(config,'GEMINI_MAX_OUTPUT_TOKENS',2048)-512
+        context_length = config.LMSTUDIO_CONTEXT_LENGTH
+        # Keep room for input even when a small-context local model is selected.
+        max_output = max(1, min(config.LMSTUDIO_MAX_OUTPUT_TOKENS, context_length // 4))
+        max_input = context_length - max_output - 512
         async def exact_count(items):
             return await self._count_prompt_tokens(items, tools_schema)
         async def count_for_budget(items):
@@ -630,7 +633,7 @@ class LLMHandler:
         for round_idx in range(5):
             payload = {
                 "model": model_id, "messages": messages, "stream": True, "tools": self._get_tools_schema(), "tool_choice": "auto",
-                "temperature": getattr(config, "GEMINI_TEMPERATURE", 0.7), "max_tokens": getattr(config, "GEMINI_MAX_OUTPUT_TOKENS", 2048)
+                "temperature": getattr(config, "GEMINI_TEMPERATURE", 0.7), "max_tokens": max_output
             }
             if force_search:
                 payload['tools'] = [tool for tool in payload['tools'] if tool['function']['name'] == 'search_web']
