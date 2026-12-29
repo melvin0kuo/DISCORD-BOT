@@ -12,6 +12,8 @@ import discord
 from discord.ext import commands
 
 logger = logging.getLogger(__name__)
+JOIN_GREETING = "大家好，我來朗讀了。"
+LEAVE_GREETING = "我先離開囉，下次見。"
 
 
 class TextToSpeech(commands.Cog):
@@ -24,6 +26,7 @@ class TextToSpeech(commands.Cog):
         self.workers = {}
         self.clients = {}
         self.toggle_locks = {}
+        self.departing = set()
 
     def settings_for(self, guild):
         return self.settings.setdefault(str(guild.id), {})
@@ -79,17 +82,20 @@ class TextToSpeech(commands.Cog):
         # A server switch may change while the owner check awaits Discord.
         if not settings.get("enabled", True):
             return "此伺服器的朗讀功能已關閉。"
+        if guild.id in self.departing:
+            return "Bot 正在離開語音頻道，請稍後再試。"
         source = getattr(member.voice, "channel", None)
         if source is None or source.id != settings.get("voice", source.id):
             return "請先加入指定的語音頻道。"
         client = guild.voice_client
         if client and (not isinstance(client, discord.VoiceClient) or client.channel != source):
             return "Bot 正在使用另一個語音連線。請先讓該服務離開。"
-        text = re.sub(r"https?://\S+|<[@#:][^>]*>", "", text).strip()
-        if not text or len(text) > settings.get("max_chars", 120):
-            return f"請輸入 1 到 {settings.get('max_chars', 120)} 字的朗讀內容。"
-        if settings.get("read_name", False):
-            text = f"{member.display_name}說，{text}"
+        if text is not None:
+            text = re.sub(r"https?://\S+|<[@#:][^>]*>", "", text).strip()
+            if not text or len(text) > settings.get("max_chars", 120):
+                return f"請輸入 1 到 {settings.get('max_chars', 120)} 字的朗讀內容。"
+            if settings.get("read_name", False):
+                text = f"{member.display_name}說，{text}"
         queue = self.queues.setdefault(guild.id, asyncio.Queue(maxsize=8))
         if queue.full():
             return "朗讀佇列已滿，請稍後再試。"
@@ -112,13 +118,58 @@ class TextToSpeech(commands.Cog):
                 raise discord.ClientException("Discord 語音加密尚未就緒，請重新連線。")
             await asyncio.sleep(0.1)
 
+    async def play_audio(self, client, guild, output):
+        await self.wait_for_voice_audio(client, guild)
+        loop = asyncio.get_running_loop()
+        completed = loop.create_future()
+
+        def resolve(error):
+            if not completed.done():
+                if error:
+                    completed.set_exception(error)
+                else:
+                    completed.set_result(None)
+
+        executable = os.getenv("TTS_FFMPEG")
+        if not executable:
+            from imageio_ffmpeg import get_ffmpeg_exe
+            executable = get_ffmpeg_exe()
+        audio = discord.FFmpegPCMAudio(str(output), executable=executable)
+        starting_sequence = client.sequence
+        try:
+            client.play(audio, after=lambda error: loop.call_soon_threadsafe(resolve, error))
+        except Exception:
+            audio.cleanup()
+            raise
+        try:
+            await asyncio.wait_for(completed, 90)
+            logger.info("朗讀完成 guild=%s channel=%s packets=%s dave=%s ready=%s",
+                        guild.id, client.channel.id, (client.sequence - starting_sequence) % 65536,
+                        client._connection.dave_protocol_version, client._connection.can_encrypt)
+        finally:
+            client.stop()
+
+    async def greet(self, client, guild, text):
+        async def speak():
+            with tempfile.TemporaryDirectory(prefix="discord-tts-greeting-") as directory:
+                output = Path(directory) / "greeting.audio"
+                await self.synthesize(text, output)
+                await self.play_audio(client, guild, output)
+
+        try:
+            await asyncio.wait_for(speak(), 12)
+        except Exception:
+            logger.warning("無法播放語音問候 guild=%s", guild.id, exc_info=True)
+
     async def worker(self, guild, queue):
         client = None
+        say_goodbye = False
         try:
             while True:
                 try:
                     member, channel, text, origin, watched_message = await asyncio.wait_for(queue.get(), 300)
                 except TimeoutError:
+                    say_goodbye = True
                     break
                 try:
                     if getattr(member.voice, "channel", None) != channel:
@@ -130,7 +181,8 @@ class TextToSpeech(commands.Cog):
                             logger.debug("無法對監聽訊息加上朗讀確認，繼續朗讀")
                     with tempfile.TemporaryDirectory(prefix="discord-tts-") as directory:
                         output = Path(directory) / "speech.audio"
-                        await self.synthesize(text, output)
+                        if text is not None:
+                            await self.synthesize(text, output)
                         if getattr(member.voice, "channel", None) != channel:
                             continue
                         current = guild.voice_client
@@ -148,34 +200,9 @@ class TextToSpeech(commands.Cog):
                                         continue
                                     client = await channel.connect(timeout=15, self_deaf=True)
                             self.clients[guild.id] = client
-                        await self.wait_for_voice_audio(client, guild)
-                        done = asyncio.Event()
-                        loop = asyncio.get_running_loop()
-                        playback_errors = []
-                        def finished(error):
-                            if error:
-                                playback_errors.append(error)
-                            loop.call_soon_threadsafe(done.set)
-                        executable = os.getenv("TTS_FFMPEG")
-                        if not executable:
-                            from imageio_ffmpeg import get_ffmpeg_exe
-                            executable = get_ffmpeg_exe()
-                        audio = discord.FFmpegPCMAudio(str(output), executable=executable)
-                        starting_sequence = client.sequence
-                        try:
-                            client.play(audio, after=finished)
-                        except Exception:
-                            audio.cleanup()
-                            raise
-                        try:
-                            await asyncio.wait_for(done.wait(), 90)
-                            if playback_errors:
-                                raise playback_errors[0]
-                            logger.info("朗讀完成 guild=%s channel=%s packets=%s dave=%s ready=%s",
-                                        guild.id, channel.id, (client.sequence - starting_sequence) % 65536,
-                                        client._connection.dave_protocol_version, client._connection.can_encrypt)
-                        finally:
-                            client.stop()
+                            await self.greet(client, guild, JOIN_GREETING)
+                        if text is not None:
+                            await self.play_audio(client, guild, output)
                 except discord.ClientException as error:
                     logger.warning("語音朗讀未完成 guild=%s: %s", guild.id, error)
                     if client and guild.voice_client is client:
@@ -191,11 +218,20 @@ class TextToSpeech(commands.Cog):
                         await origin.send("朗讀失敗，請確認 Bot 的語音權限或稍後再試。")
                     except discord.HTTPException:
                         logger.warning("無法傳送朗讀失敗通知")
+        except asyncio.CancelledError as error:
+            say_goodbye = error.args == ("tts-goodbye",)
+            raise
         finally:
+            self.departing.add(guild.id)
             try:
                 if client and guild.voice_client is client:
-                    await client.disconnect(force=True)
+                    try:
+                        if say_goodbye:
+                            await self.greet(client, guild, LEAVE_GREETING)
+                    finally:
+                        await client.disconnect(force=True)
             finally:
+                self.departing.discard(guild.id)
                 self.clients.pop(guild.id, None)
                 self.queues.pop(guild.id, None)
                 self.workers.pop(guild.id, None)
@@ -254,7 +290,10 @@ class TextToSpeech(commands.Cog):
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
     async def toggle(self, ctx, enabled: bool):
+        if ctx.interaction is not None:
+            await ctx.defer(ephemeral=True)
         guild_id = ctx.guild.id
+        join_error = None
         async with self.toggle_locks.setdefault(guild_id, asyncio.Lock()):
             settings = self.settings_for(ctx.guild)
             previous = settings.get("enabled")
@@ -272,13 +311,17 @@ class TextToSpeech(commands.Cog):
             if not enabled:
                 task = self.workers.get(guild_id)
                 if task is not None:
-                    task.cancel()
+                    if not task.cancelling():
+                        task.cancel("tts-goodbye")
                     await asyncio.gather(task, return_exceptions=True)
                 # A task cancelled before it starts never enters its cleanup.
                 self.workers.pop(guild_id, None)
                 self.queues.pop(guild_id, None)
-        await ctx.send("✅ 已開啟本伺服器的朗讀。" if enabled else
-                       "⏹️ 已關閉本伺服器的朗讀並清空佇列。", ephemeral=True)
+            elif guild_id not in self.workers and getattr(getattr(ctx.author, "voice", None), "channel", None):
+                join_error = await self.enqueue(ctx.guild, ctx.author, None, ctx.channel)
+        reply = ("✅ 已開啟本伺服器的朗讀。" if enabled else
+                 "⏹️ 已關閉本伺服器的朗讀並清空佇列。")
+        await ctx.send(f"{reply}\n{join_error}" if join_error else reply, ephemeral=True)
 
     @tts.command(name="configure", description="更改本伺服器朗讀設定")
     @commands.has_guild_permissions(manage_guild=True)
@@ -328,7 +371,10 @@ class TextToSpeech(commands.Cog):
         client = ctx.guild.voice_client
         task = self.workers.get(ctx.guild.id)
         if task and client and self.clients.get(ctx.guild.id) is client and getattr(ctx.author.voice, "channel", None) == client.channel:
-            task.cancel()
+            if ctx.interaction is not None:
+                await ctx.defer(ephemeral=True)
+            if not task.cancelling():
+                task.cancel("tts-goodbye")
             await asyncio.gather(task, return_exceptions=True)
             await ctx.send("已停止朗讀並離開。", ephemeral=True)
         else:
