@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/yuanyuanzhuang-hero.png" width="100%" alt="山嵐與暖色燈籠映照緣緣莊" />
+
 # 祀・緣緣莊
 
 **《明日方舟：終末地》祀主題 · Discord Bot**
@@ -27,7 +29,7 @@
 
 ![部署工作台教學預覽：安裝獨立環境](docs/assets/setup-01-environment.png)
 
-> 圖片直接渲染自本專案介面，使用不含金鑰的示範狀態；不是實際安裝成功或服務連線結果。
+> 部署截圖取自本專案的工作台，使用空白金鑰的示範環境。
 
 ## 功能亮點
 

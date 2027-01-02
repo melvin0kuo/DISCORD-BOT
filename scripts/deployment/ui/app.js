@@ -5,12 +5,12 @@ history.replaceState(null,"",location.pathname);
 let current=0, state={}, loaded=false;
 const $=id=>document.getElementById(id);
 const steps=[
- ["環境準備","01 / FOUNDATION","從這裡，開始養一隻呱呱。","先安裝獨立執行環境。你的既有 Python、Conda 和機器人設定會保留。"],
- ["Discord 帳號","02 / CONNECT","給呱呱一個 Discord 身分。","在 Discord 官方開發者平台建立 Bot，再把它加入自己的伺服器。"],
- ["對話模型","03 / INTELLIGENCE","選擇適合你的大腦。","沒有顯示卡也能用 Gemini；希望在本機運算，可以選擇 LM Studio。"],
- ["搜尋服務","04 / DISCOVERY","讓回答，連上真實世界。","可選 Google 搜尋結果，也可以直接使用不需金鑰的 DuckDuckGo。"],
+ ["環境準備","01 / FOUNDATION","建立 Bot 的獨立環境","先安裝獨立執行環境。你的既有 Python、Conda 和機器人設定會保留。"],
+ ["Discord 帳號","02 / CONNECT","建立 Discord Bot","在 Discord 官方開發者平台建立 Bot，再把它加入自己的伺服器。"],
+ ["對話模型","03 / INTELLIGENCE","選擇對話模型","沒有顯示卡也能用 Gemini；希望在本機運算，可以選擇 LM Studio。"],
+ ["搜尋服務","04 / DISCOVERY","設定網路搜尋","可選 Google 搜尋結果，也可以直接使用不需金鑰的 DuckDuckGo。"],
  ["音樂服務","05 / SOUND","讓伺服器，多一點旋律。","準備本機音樂執行環境，第一次需要下載 Java、Lavalink 與音源工具。"],
- ["檢查與啟動","06 / LAUNCH","準備好了，讓呱呱上線。","先確認帳號與模型連線，再啟動。帳號驗證成功不代表所有模型或音源都能使用。"]
+ ["檢查與啟動","06 / LAUNCH","讓緣緣莊上線","先確認帳號與模型連線，再啟動。帳號驗證成功不代表所有模型或音源都能使用。"]
 ];
 const link=(url,text)=>`<a href="${url}" target="_blank" rel="noreferrer">${text} ↗</a>`;
 function field(key,label,description="",secret=false){return `<label class="field">${label}<input data-key="${key}" ${secret?'type="password" autocomplete="new-password"':'type="text"'}><small>${description}</small></label>`;}
@@ -23,7 +23,7 @@ function render(){
  if(current===2) html=`<div class="card"><label class="field">模型運算方式<select data-key="DEFAULT_LLM_TYPE"><option value="gemini">Gemini · 雲端，無需本機 GPU</option><option value="local">LM Studio · 本機，需自行下載模型</option></select></label><div id="gemini-fields">${link('https://aistudio.google.com/apikey','建立 Gemini API Key')}${field('GEMINI_API_KEY','Gemini API Key','帳戶資格、地區與額度依 Google 當前規則。',true)}${field('GEMINI_MODEL','模型名稱','預設 gemini-2.5-flash；請確認帳戶可使用該模型。')}</div><div id="local-fields"><p>${link('https://lmstudio.ai/download','下載 LM Studio')}。安裝後先開啟一次，下載支援工具呼叫的聊天模型，以及 text-embedding-nomic-embed-text-v1.5。掃描文件辨識還需要視覺模型。</p>${field('LMSTUDIO_MODEL_KEY','已下載的模型 ID','依 LM Studio 顯示的實際模型 ID 填寫，不會自動下載大型模型。')}${field('LMSTUDIO_MODEL','提供給 Bot 的模型別名')}${field('LMSTUDIO_API_URL','本機 API 網址','只接受本機 HTTP；預設連接 1234 port。')}${field('LMSTUDIO_API_KEY','LM Studio API Token（選填）','有啟用 API 驗證時填入。',true)}${field('LMSTUDIO_CONTEXT_LENGTH','上下文長度','預設 32768，硬體記憶體不足時可調低；較小容量也會限制文件處理。')}<button data-action="model">儲存並啟動已下載的本機模型</button></div></div><div class="note">登入與同意條款均在官方網站／應用完成。精靈不會代辦付費方案，也不會保證每台電腦都能跑相同模型。</div>`;
  if(current===3) html=`<div class="cards"><div class="card"><span class="tag">OPTIONAL</span><h3>Google · 透過 SerpApi</h3><p>填入 Key 後優先使用 Google 結果。額度不足、連線錯誤或查無結果時，切換 DuckDuckGo。</p>${link('https://serpapi.com/users/sign_up','申請 SerpApi 帳號')}<br>${link('https://serpapi.com/manage-api-key','查看 API Key')}</div><div class="card"><span class="tag">READY WITHOUT A KEY</span><h3>DuckDuckGo 備援</h3><p>第一次使用可以跳過 SerpApi，直接保留空白即可搜尋。網站與搜尋服務仍可能限制流量或暫時不可用。</p>${link('https://serpapi.com/pricing','查看最新方案與額度')}</div></div>${field('SERPAPI_API_KEY','SerpApi API Key（選填）','留空保留已存金鑰。要停用已設定的服務，請手動清空 .env 對應欄位。',true)}`;
  if(current===4) html=`<div class="card"><h3>安裝音樂執行環境</h3><p>沿用專案現有安裝器，下載可攜式 Java 21、Lavalink、YouTube 插件與音源解析工具到專案資料夾。不改動系統 PATH；首次下載較久。</p><button data-action="music">準備音樂服務</button><p>目前 Windows x64 的自動化支援較完整。防火牆請保持本機服務僅供本機連線。</p></div><div class="note">YouTube 的登入／地區／音源限制無法由安裝器解決。可先用 SoundCloud 測試，使用音樂指令前請加入語音頻道。</div>`;
- if(current===5) html=`<div class="card"><h3>最後確認</h3><ol><li>儲存設定並執行檢查，邀請網址會顯示在下方紀錄。</li><li>將 Bot 加入伺服器，確認兩項 Intent 已啟用。</li><li>完成音樂環境安裝，確認沒有其他機器人程序正在執行，再按啟動。</li><li>在 Discord 輸入 <strong>@呱呱 你好</strong>；加入語音後試 <strong>/play</strong>。</li></ol><div class="inline-actions"><button data-action="check">儲存並檢查連線</button><button data-action="start">啟動機器人</button><button data-action="stop" class="secondary">停止本精靈啟動的程序</button></div></div><div class="note">程序啟動後，仍需在 Discord 確認上線。關閉網頁不會自動停止 Bot；不要和原有啟動腳本重複啟動。此精靈不會替你終止外部啟動的程序。</div>`;
+ if(current===5) html=`<div class="card"><h3>最後確認</h3><ol><li>儲存設定並執行檢查，邀請網址會顯示在下方紀錄。</li><li>將 Bot 加入伺服器，確認兩項 Intent 已啟用。</li><li>完成音樂環境安裝，確認沒有其他機器人程序正在執行，再按啟動。</li><li>在 Discord 輸入 <strong>@你的 Bot 你好</strong>；加入語音後試 <strong>/play</strong>。</li></ol><div class="inline-actions"><button data-action="check">儲存並檢查連線</button><button data-action="start">啟動機器人</button><button data-action="stop" class="secondary">停止本精靈啟動的程序</button></div></div><div class="note">程序啟動後，仍需在 Discord 確認上線。關閉網頁不會自動停止 Bot；不要和原有啟動腳本重複啟動。此精靈不會替你終止外部啟動的程序。</div>`;
  $("panel").innerHTML=html;
  for(const input of document.querySelectorAll('[data-key]')){
   const key=input.dataset.key;
