@@ -1,4 +1,10 @@
-# 第一次部署
+# 第一次部署 · 圖文指南
+
+從下載專案到 Discord 上線，依序完成下列步驟。
+
+![部署流程圖](assets/setup-roadmap.svg)
+
+> 下方截圖由專案現有介面直接渲染，使用示範狀態且不含真實金鑰；截圖不是實際安裝或連線成功證據。
 
 [← 回首頁](../readme.md)
 
@@ -10,9 +16,19 @@ Windows 10/11 x64 安裝 Python 3.11 或 3.12。從 GitHub Download ZIP 下載�
 
 ## 2. 安裝環境
 
+![步驟 1：建立專案專用執行環境](assets/setup-01-environment.png)
+
+**看圖操作：**左側選「環境準備」，按中央卡片的「建立並安裝環境」，在下方執行紀錄確認結果。
+
+
 第一步按「建立並安裝環境」。建立 `.bot-venv`，安裝 `requirements-bot.txt`。需要 PyPI 網路連線與可用磁碟空間；重試不會刪除資料庫或重建系統 Python。原本的 `requirements.txt` 保留供舊環境使用。
 
 ## 3. 建立 Discord Bot
+
+![步驟 2：輸入 Discord Bot Token](assets/setup-02-discord.png)
+
+**看圖操作：**左側選「Discord 帳號」。先到官方平台完成應用與 Intent 設定，再填入 Bot Token；按右下「儲存並繼續」。
+
 
 1. 到 [Developer Portal](https://discord.com/developers/applications)，建立 Application。
 2. 到 Bot 頁面取得 Token，並啟用 **Message Content Intent** 和 **Server Members Intent**。若應用需要驗證，請依 Discord 規則申請 Intent。
@@ -23,6 +39,10 @@ Windows 10/11 x64 安裝 Python 3.11 或 3.12。從 GitHub Download ZIP 下載�
 忘記 Token 時只能在官方平台重設；重設後舊 Token 失效，請重新填入。不要將 Token 貼到 Issue、Discord 公開頻道或 GitHub。
 
 ## 4. 選擇模型
+
+![步驟 3：選擇對話模型](assets/setup-03-model.png)
+
+**看圖操作：**在「模型運算方式」選 Gemini 或 LM Studio；畫面會切換對應欄位。圖中模型名稱是專案預設範例，實際可用性以帳戶與模型服務為準。
 
 ### Gemini：較少硬體準備
 
@@ -45,6 +65,11 @@ Windows 10/11 x64 安裝 Python 3.11 或 3.12。從 GitHub Download ZIP 下載�
 音樂步驟沿用現有安裝器，準備 Java、Lavalink 與音源工具。第一次較久；下載失敗時檢查網路／代理與下方紀錄再重試。串流平台可能改版、限制地區或要求登入；安裝成功不代表所有 YouTube 影片都能播放。
 
 ## 6. 檢查並啟動
+
+![步驟 4：檢查連線、邀請 Bot 並啟動](assets/setup-04-launch.png)
+
+**看圖操作：**先按「儲存並檢查連線」，從下方紀錄取得邀請網址，加入伺服器後再按「啟動機器人」。最後到 Discord 確認，而不是只看按鈕結果。
+
 
 先「儲存並檢查連線」，再邀請 Bot；確認沒有其他啟動腳本正在運行，最後按「啟動機器人」。查看 Discord 上線狀態並試用：
 
