@@ -26,5 +26,5 @@ if (-not $wizardPython) {
     Write-Host 'Close this window, then run setup.bat again after installation.'
     exit 0
 }
-& $wizardPython (Join-Path $wizardRoot 'setup_wizard.py')
+& $wizardPython -m scripts.deployment.wizard
 exit $LASTEXITCODE

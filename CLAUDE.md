@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Running the Bot
 
+See [project layout](docs/project-layout.md) for the deployment wizard, manual diagnostics, and archived tools.
+
 ```bash
 python main.py
 ```
@@ -56,6 +58,6 @@ Single SQLite file `user_memory.db` shared by `UserDatabase` and `ConversationMe
 ## Important Notes
 
 - Slash commands can take 1–15 minutes to propagate after `!sync_commands`
-- `lavamusic/` and `llama-cpp-python/` are git submodules; ignore them unless working on music or local model features
+- `lavamusic/` and `triton/` are Git submodules. The standard bot launch does not require them.
 - The `models/` directory contains a large GGUF model file; local model support is currently commented out in `config.py`
 - All UI strings and log messages are in Traditional Chinese (繁體中文)

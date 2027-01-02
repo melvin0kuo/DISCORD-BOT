@@ -1,5 +1,6 @@
 @echo off
 chcp 65001 > nul
+cd /d "%~dp0"
 title Discord Bot Launcher
 
 echo Discord Bot Launcher
@@ -29,8 +30,9 @@ goto end
 
 :start_hidden
 echo Starting bot in background...
-start /b wscript.exe "run_bot_hidden.vbs"
-echo Bot started in background.
+powershell -NoProfile -Command "Start-Process -FilePath $env:ComSpec -ArgumentList '/d /c start_bot_with_logging.bat' -WindowStyle Hidden -ErrorAction Stop"
+if errorlevel 1 exit /b 1
+echo Background launcher started. Check bot_log.txt for status.
 goto end
 
 :view_processes

@@ -15,7 +15,8 @@ from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import webbrowser
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[2]
+UI_ROOT = Path(__file__).resolve().with_name('ui')
 FIELDS = {'DISCORD_TOKEN','DEFAULT_LLM_TYPE','GEMINI_API_KEY','GEMINI_MODEL','SERPAPI_API_KEY',
           'LMSTUDIO_API_URL','LMSTUDIO_API_KEY','LMSTUDIO_MODEL','LMSTUDIO_MODEL_KEY','LMSTUDIO_CONTEXT_LENGTH'}
 SECRET_FIELDS = {'DISCORD_TOKEN','GEMINI_API_KEY','SERPAPI_API_KEY','LMSTUDIO_API_KEY'}
@@ -94,8 +95,8 @@ def action_commands(action,root):
         'install':[[sys.executable,'-m','venv',str(root/'.bot-venv')],
                    [python,'-m','pip','install','--upgrade','pip'],
                    [python,'-m','pip','install','-r',str(root/'requirements-bot.txt')]],
-        'music':[[python,str(root/'setup_local_lavalink.py')]],
-        'model':[[python,str(root/'setup_local_lmstudio.py')]],
+        'music':[[python,'-m','scripts.deployment.lavalink']],
+        'model':[[python,'-m','scripts.deployment.lmstudio']],
     }
     if action not in commands: raise ValueError('不支援的動作')
     return commands[action]
@@ -246,7 +247,7 @@ def make_handler(wizard):
             assets={'/':('index.html','text/html'),'/app.js':('app.js','text/javascript'),'/style.css':('style.css','text/css')}
             if path in assets:
                 filename,kind=assets[path]
-                return self.reply(200,(ROOT/'setup_ui'/filename).read_bytes(),kind)
+                return self.reply(200,(UI_ROOT/filename).read_bytes(),kind)
             if path=='/api/state':
                 if not authorized(wizard.token,self.headers.get('X-Setup-Token'),self.headers.get('Origin',f"http://{self.headers.get('Host')}"),self.headers.get('Host','')):
                     return self.reply(403,{'error':'請從精靈啟動時開啟的頁面操作'})

@@ -86,7 +86,7 @@ Windows 10/11 x64 安裝 Python 3.11 或 3.12。從 GitHub Download ZIP 下載�
 
 | 問題 | 檢查方式 |
 |---|---|
-| 雙擊後沒有開啟 | 在終端執行 `python setup_wizard.py`；確認 Python 3.11／3.12 與瀏覽器可用 |
+| 雙擊後沒有開啟 | 在終端執行 `python -m scripts.deployment.wizard`；確認 Python 3.11／3.12 與瀏覽器可用 |
 | 套件安裝失敗 | 查看精靈紀錄；確認 PyPI 連線與使用 64 位元 Python；不要把錯誤中含個資或金鑰的完整紀錄公開 |
 | Discord 401 | Bot Token 不正確或已被重設 |
 | Privileged intents 錯誤 | 在 Discord Bot 設定啟用兩項 Intent，確認應用資格 |

@@ -140,13 +140,15 @@ flowchart TD
     TTS --> Voice
 ```
 
-`main.py` 是入口；`cogs/` 放 Discord 功能，`utils/` 放模型、搜尋與音樂服務。`setup_wizard.py` 搭配 `setup_ui/` 提供本機部署工作台。
+`main.py` 是入口；`cogs/` 放 Discord 功能，`utils/` 放模型、搜尋與音樂服務。`scripts/deployment/wizard.py` 搭配同目錄的 `ui/` 提供本機部署工作台。
+
+入口、資料夾用途及舊指令的對照請見[專案目錄](docs/project-layout.md)。
 
 ## 常見問題
 
 | 遇到的情況 | 先檢查這裡 |
 | :--- | :--- |
-| 雙擊後沒有開啟 | Python 3.11／3.12 是否可用；在終端執行 `python setup_wizard.py` 查看訊息 |
+| 雙擊後沒有開啟 | Python 3.11／3.12 是否可用；在終端執行 `python -m scripts.deployment.wizard` 查看訊息 |
 | Bot 沒有回應 | Token、兩項 Intent、頻道權限與實際 Discord 上線狀態 |
 | AI 出現 429 | Gemini 帳戶額度與模型可用性；本機模式確認 LM Studio 已載入模型 |
 | 加入語音但沒聲音 | 是否被靜音、連線／說話權限，以及是否安裝完整語音依賴 |
@@ -177,7 +179,7 @@ flowchart TD
 python -m pip install -r requirements-bot.txt
 python -m pip install -r requirements-dev.txt
 python -m pytest
-python -m ruff check main.py config.py setup_wizard.py cogs utils tests --select F821,F823,E9
+python -m ruff check main.py config.py scripts/deployment cogs utils tests --select F821,F823,E9
 ```
 
 自動測試使用暫存資料與替代服務，不需要真實金鑰。修正問題或新增功能時，請在 Issue／PR 描述重現步驟、環境與已移除機密資訊的錯誤訊息。

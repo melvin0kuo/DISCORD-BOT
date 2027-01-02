@@ -9,7 +9,7 @@ import pytest
 
 
 def test_save_preserves_unrelated_settings_and_blank_secrets(tmp_path):
-    wizard=importlib.import_module('setup_wizard')
+    wizard=importlib.import_module('scripts.deployment.wizard')
     env=tmp_path/'.env'
     env.write_text("# existing\nDISCORD_TOKEN='keep-me'\nCUSTOM_VALUE=hello\n",encoding='utf-8')
     wizard.save_settings(tmp_path,{'DISCORD_TOKEN':'','DEFAULT_LLM_TYPE':'gemini','GEMINI_API_KEY':'test-secret'})
@@ -22,13 +22,13 @@ def test_save_preserves_unrelated_settings_and_blank_secrets(tmp_path):
 
 @pytest.mark.parametrize('values', [{'DISCORD_TOKEN':'a\nINJECT=true'}, {'DEFAULT_LLM_TYPE':'bad'}, {'UNKNOWN':'x'}, {'LMSTUDIO_API_URL':'http://remote.example:1234'}, {'LMSTUDIO_CONTEXT_LENGTH':'-1'}])
 def test_bad_configuration_rejected(tmp_path,values):
-    wizard=importlib.import_module('setup_wizard')
+    wizard=importlib.import_module('scripts.deployment.wizard')
     with pytest.raises(ValueError): wizard.save_settings(tmp_path,values)
     assert not (tmp_path/'.env').exists()
 
 
 def test_only_predefined_actions_allowed(tmp_path):
-    wizard=importlib.import_module('setup_wizard')
+    wizard=importlib.import_module('scripts.deployment.wizard')
     with pytest.raises(ValueError): wizard.action_commands('run-anything',tmp_path)
     commands=wizard.action_commands('install',tmp_path)
     assert all(isinstance(command,list) for command in commands)
@@ -36,7 +36,7 @@ def test_only_predefined_actions_allowed(tmp_path):
 
 
 def test_session_and_origin_checks():
-    wizard=importlib.import_module('setup_wizard')
+    wizard=importlib.import_module('scripts.deployment.wizard')
     assert wizard.authorized('abc','abc','http://127.0.0.1:8765','127.0.0.1:8765')
     assert not wizard.authorized('abc','wrong','http://127.0.0.1:8765','127.0.0.1:8765')
     assert not wizard.authorized('abc','abc','https://evil.example','127.0.0.1:8765')
@@ -44,20 +44,20 @@ def test_session_and_origin_checks():
 
 
 def test_invite_includes_history_embeds_and_files_without_admin():
-    import setup_wizard as wizard
+    from scripts.deployment import wizard
     for bit in (10,11,14,15,16,20,21): assert wizard.BOT_PERMISSIONS & (1 << bit)
     assert not wizard.BOT_PERMISSIONS & (1 << 3)
 
 
 def test_bot_detection_does_not_block_unrelated_main_scripts(tmp_path):
-    import setup_wizard as wizard
+    from scripts.deployment import wizard
     assert not wizard.matches_bot_process({'CommandLine':'python main.py','ExecutablePath':'unrelated/python.exe'},tmp_path)
     assert wizard.matches_bot_process({'CommandLine':f'python "{tmp_path / "main.py"}"'},tmp_path)
     assert wizard.matches_bot_process({'CommandLine':'python main.py','ExecutablePath':wizard.bot_python(tmp_path)},tmp_path)
 
 
 def test_http_boundary_and_secret_masking(tmp_path):
-    import setup_wizard as wizard
+    from scripts.deployment import wizard
     app=wizard.Wizard(tmp_path)
     server=wizard.ThreadingHTTPServer(('127.0.0.1',0),wizard.make_handler(app))
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -78,6 +78,10 @@ def test_http_boundary_and_secret_masking(tmp_path):
         with request('/') as response:
             assert "frame-ancestors 'none'" in response.headers['Content-Security-Policy']
             assert '部署工作台' in response.read().decode()
+        for path, content_type in (('/app.js', 'javascript'), ('/style.css', 'text/css')):
+            with request(path) as response:
+                assert content_type in response.headers['Content-Type']
+                assert response.read()
         with pytest.raises(urllib.error.HTTPError) as error: request('/api/action',{'action':'exec'})
         assert error.value.code==400
     finally:

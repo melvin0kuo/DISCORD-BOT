@@ -191,7 +191,7 @@ Java 放在專案的 `.runtime/`，不修改系統 PATH；插件放在 `Lavalink
 這些執行檔不會提交到 GitHub。已有 Java 的其他系統可執行：
 
 ```bash
-python setup_local_lavalink.py
+python -m scripts.deployment.lavalink
 ```
 
 | 系統 | 安裝方式 |

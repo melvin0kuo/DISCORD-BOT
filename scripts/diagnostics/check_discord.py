@@ -9,10 +9,7 @@ load_dotenv()
 # 檢查 TOKEN 是否正確載入
 token = os.getenv('DISCORD_TOKEN')
 print(f"TOKEN 載入狀態: {'✅ 已載入' if token else '❌ 未載入'}")
-if token:
-    print(f"TOKEN 前10字符: {token[:10]}...")
-    print(f"TOKEN 長度: {len(token)}")
-else:
+if not token:
     print("❌ 請檢查 .env 文件中的 DISCORD_TOKEN 設定")
     exit(1)
 
