@@ -53,6 +53,10 @@ class Conversation(commands.Cog):
         tts = self.bot.get_cog("TextToSpeech")
         if tts is not None and await tts.route_mention(message):
             return
+        adult = self.bot.get_cog('AdultPersona')
+        if adult is not None and await adult.route_mention(message):
+            return
+
         
         # 記錄所有訊息到日誌
         channel_name = getattr(message.channel, 'name', 'DM')

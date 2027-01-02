@@ -20,7 +20,10 @@ __pycache__/
 
 ## 資料庫 & 日誌
 *.db
+*.sqlite3
+*.sqlite3-*
 *.log
+/Lavalink/logs/
 discord.log
 bot_log.txt
 

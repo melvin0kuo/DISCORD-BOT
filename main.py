@@ -605,6 +605,8 @@ async def load_extensions():
         ("cogs.tts", "TTS cog"),
         ("cogs.conversation", "conversation cog"),
         ("cogs.music", "music cog"),
+        ("cogs.persona_profiles", "persona cog"),
+        ("cogs.adult_persona", "adult persona cog"),
         ("cogs.slash_commands", "slash commands cog"),
         ("cogs.user_management", "user management cog"),
         ("cogs.conversation_memory_commands", "conversation memory commands cog")

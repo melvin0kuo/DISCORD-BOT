@@ -894,7 +894,8 @@ class LLMHandler:
 
     def _get_request_system_prompt(self):
         from utils.conversation_security import security_instructions
-        prompt = self.system_prompt
+        from utils.persona_profiles import profiles
+        prompt = profiles.prompt(self.system_prompt)
         prompt += security_instructions(self._request_owner.get())
         from datetime import datetime, timedelta, timezone
         today = datetime.now(timezone(timedelta(hours=8))).strftime('%Y-%m-%d %H:%M')
@@ -1107,7 +1108,7 @@ class LLMHandler:
         """獲取 Gemini 非串流回應"""
         try:
             user_ctx = self.get_user_full_context(user_id, channel_id)
-            sys_inst = self.system_prompt + (f"\n\n[用戶上下文]:\n{user_ctx}" if user_ctx else "")
+            sys_inst = self._get_request_system_prompt() + (f"\n\n[用戶上下文]:\n{user_ctx}" if user_ctx else "")
             model = self.gemini_client.GenerativeModel(
                 model_name=config.GEMINI_MODEL,
                 system_instruction=sys_inst,
