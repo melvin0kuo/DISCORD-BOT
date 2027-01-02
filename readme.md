@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/yuanyuanzhuang-hero.png" width="100%" alt="山嵐與暖色燈籠映照緣緣莊" />
+<img src="docs/assets/yuanyuanzhuang-hero.png" width="100%" alt="《明日方舟：終末地》的祀立於山嵐與暖色燈籠映照的緣緣莊前" />
 
 # 祀・緣緣莊
 
