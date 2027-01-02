@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/assets/readme-hero.svg" width="100%" alt="呱呱 GUAGUA：你的 Discord AI 夥伴" />
+# 祀・緣緣莊
 
-# 呱呱 · GUAGUA
+**《明日方舟：終末地》祀主題 · Discord Bot**
 
 **會聊天、懂文件，也陪你的伺服器聽音樂。**
 
-將本機或雲端 AI、搜尋、音樂與語音朗讀，整合到一隻 Discord Bot。
+在緣緣莊聊聊、翻翻文件，或到語音頻道聽祀朗讀。
 
 [![Python](https://img.shields.io/badge/Python-3.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Discord](https://img.shields.io/badge/discord.py-2.7%2B-5865F2?logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
 [![Platform](https://img.shields.io/badge/Setup-Windows_x64-20594B)](#快速開始)
 [![License](https://img.shields.io/badge/License-MIT-20594B)](LICENSE)
 
-[**快速開始**](#快速開始) · [**圖文教學**](docs/getting-started.md) · [**功能文件**](docs/features.md) · [**回報問題**](https://github.com/melvin0kuo/DISCORD-BOT/issues)
+[**快速開始**](#快速開始) · [**語音與人設**](docs/voice-and-personas.md) · [**功能文件**](docs/features.md) · [**回報問題**](https://github.com/melvin0kuo/DISCORD-BOT/issues)
 
 </div>
 
@@ -21,7 +21,9 @@
 
 ## 專案介紹
 
-呱呱是一隻以 Python 開發的 Discord 助理。你可以在頻道提及它、回覆附件讓它整理內容，或加入語音後用自然語言點歌。對話可選 **Gemini 雲端**或 **LM Studio 本機模型**；Windows 使用者可透過瀏覽器部署工作台逐步設定。
+「祀・緣緣莊」是以《明日方舟：終末地》角色「祀」為主題的同人 Discord Bot。你可以提及 Bot 聊天、回覆附件請它整理內容，或加入語音後點歌。對話支援 **Gemini** 和 **LM Studio**，Windows 使用者可透過瀏覽器工作台逐步部署。
+
+專案目前主要使用 **祀**，也保留原有的 **呱呱** 人設。新安裝預設為呱呱。Bot 擁有者可以用 `/persona` 預覽並切換；要啟用祀，請先依[人設設定指南](docs/voice-and-personas.md#人設切換)準備本機檔案。
 
 ![部署工作台教學預覽：安裝獨立環境](docs/assets/setup-01-environment.png)
 
@@ -31,9 +33,9 @@
 
 | 功能 | 使用情境 | 試著操作 |
 | :--- | :--- | :--- |
-| **💬 AI 對話** | 在頻道、回覆或私訊中聊天；切換本機／雲端模型 | `@呱呱 解釋一下這段程式` |
-| **📄 文件閱讀** | 讀取文字、PDF、DOCX、XLSX；長文件分段摘要 | 回覆附件：`@呱呱 整理重點與截止日期` |
-| **🔎 即時搜尋** | Google 結果優先、DuckDuckGo 備援，附來源 | `@呱呱 台北車站午餐，預算 300 元` |
+| **💬 AI 對話** | 在頻道、回覆或私訊中聊天；切換本機／雲端模型 | `@祀・緣緣莊 解釋一下這段程式` |
+| **📄 文件閱讀** | 讀取文字、PDF、DOCX、XLSX；長文件分段摘要 | 回覆附件：`@祀・緣緣莊 整理重點與截止日期` |
+| **🔎 即時搜尋** | Google 結果優先、DuckDuckGo 備援，附來源 | `@祀・緣緣莊 台北車站午餐，預算 300 元` |
 | **🎵 音樂播放** | 搜尋、佇列、循環與互動面板 | 加入語音後使用 `/play` |
 | **🗣️ 語音朗讀** | 手動朗讀、監聽文字頻道、自訂音色 | `/say text:大家好` |
 | **🧠 記憶與人設** | 保存對話脈絡；擁有者可預覽與切換人設 | `/查看記憶` · `/persona` |
@@ -86,10 +88,12 @@ cd DISCORD-BOT
 4. 先測聊天，再加入語音頻道測試音樂或朗讀。
 
 ```text
-@呱呱 你好
+@Bot 你好
 /say text:大家好
 /play
 ```
+
+請用 Discord 的提及選單選擇你實際安裝的 Bot。切換至祀後，全域名稱會顯示為「祀・緣緣莊」。
 
 > 「已啟動程序」不等於已登入 Discord。關閉瀏覽器也不會自動停止 Bot；不要同時用精靈與舊腳本啟動同一隻 Bot。
 
@@ -130,7 +134,7 @@ cd DISCORD-BOT
 
 ```mermaid
 flowchart TD
-    Discord[Discord 訊息與附件] --> Bot[呱呱 · discord.py]
+    Discord[Discord 訊息與附件] --> Bot[祀・緣緣莊 · discord.py]
     Bot --> Model[Gemini / LM Studio]
     Model --> Search[Google / DuckDuckGo]
     Bot <--> Memory[SQLite / 語義記憶]
